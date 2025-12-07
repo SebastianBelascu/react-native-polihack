@@ -8,16 +8,8 @@ import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-reanimated';
 
-
 import { useColorScheme } from '@/components/useColorScheme';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
-
-import {
-  Montserrat_400Regular,
-  Montserrat_600SemiBold,
-  Montserrat_700Bold,
-} from '@expo-google-fonts/montserrat';
-
 
 // Create a client
 const queryClient = new QueryClient();
@@ -37,9 +29,10 @@ SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const [loaded, error] = useFonts({
-    Montserrat_400Regular,
-    Montserrat_600SemiBold,
-    Montserrat_700Bold
+    'Montserrat-Regular': require('../assets/fonts/Montserrat-Regular.ttf'),
+    'Montserrat-Medium': require('../assets/fonts/Montserrat-Medium.ttf'),
+    'Montserrat-SemiBold': require('../assets/fonts/Montserrat-SemiBold.ttf'),
+    'Montserrat-Bold': require('../assets/fonts/Montserrat-Bold.ttf'),
   });
 
   // Expo Router uses Error Boundaries to catch errors in the navigation tree.
@@ -70,7 +63,7 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
-  const { isAuthenticated, isLoading, hasCompletedOnboarding } = useAuth();
+  const { isAuthenticated, isLoading, hasCompletedOnboarding, hasCompletedGallery } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
@@ -81,6 +74,7 @@ function RootLayoutNav() {
     const inAppGroup = segments[0] === '(app)';
     const inOnboarding = segments[1] === 'onboarding';
     const inProfileSetup = segments[1] === 'profile-setup';
+    const inGalleryPreferences = segments[1] === 'gallery-preferences';
 
     if (!isAuthenticated && !inAuthGroup && !inOnboarding) {
       // Redirect to onboarding if not authenticated
@@ -88,11 +82,14 @@ function RootLayoutNav() {
     } else if (isAuthenticated && !hasCompletedOnboarding && !inProfileSetup) {
       // Redirect to profile-setup after login if not completed
       router.replace('/(app)/profile-setup' as any);
-    } else if (isAuthenticated && hasCompletedOnboarding && !inAppGroup) {
-      // Redirect to main app if authenticated and completed onboarding
+    } else if (isAuthenticated && hasCompletedOnboarding && !hasCompletedGallery && !inGalleryPreferences) {
+      // Redirect to gallery preferences if onboarding done but gallery not completed
+      router.push('/(app)/gallery-preferences' as any);
+    } else if (isAuthenticated && hasCompletedOnboarding && hasCompletedGallery && !inAppGroup) {
+      // Redirect to main app if authenticated and completed everything
       router.replace('/(app)' as any);
     }
-  }, [isAuthenticated, hasCompletedOnboarding, segments, isLoading]);
+  }, [isAuthenticated, hasCompletedOnboarding, hasCompletedGallery, segments, isLoading]);
 
   if (isLoading) {
     return (
@@ -107,7 +104,6 @@ function RootLayoutNav() {
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(auth)" options={{ headerShown: false }} />
         <Stack.Screen name="(app)" options={{ headerShown: false }} />
-        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="modal" options={{ presentation: 'modal' }} />
       </Stack>
     </ThemeProvider>

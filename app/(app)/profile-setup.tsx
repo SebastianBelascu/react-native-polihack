@@ -1,167 +1,193 @@
+import Background from '@/components/Background';
 import Logo from '@/components/Logo';
 import { useAuth } from '@/contexts/AuthContext';
-import { connectSpotify } from '@/services/api';
 import { FontAwesome5, Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import * as Linking from 'expo-linking';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as AuthSession from 'expo-auth-session';
 import { useRouter } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Dimensions,
   StatusBar,
   StyleSheet,
   Text,
   TouchableOpacity,
-  View,
+  View
 } from 'react-native';
+
+const API_URL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:3000';
 
 const { width, height } = Dimensions.get('window');
 
-const preferences = [
-  'History', 'Romance', 'Foodie', 'Adventure', 'Child Friendly',
-  'Relaxation', 'Budget', 'Luxury', 'Culture', 'Nature',
-  'City Break', 'Nightlife', 'Skiing', 'Wellness', 'Roadtrip',
-  'Active sports', 'Art Focus', 'Underground', 'Voluntourism'
-];
+const SPOTIFY_CLIENT_ID = process.env.EXPO_PUBLIC_SPOTIFY_CLIENT_ID || '';
+
+const discovery = {
+  authorizationEndpoint: 'https://accounts.spotify.com/authorize',
+  tokenEndpoint: 'https://accounts.spotify.com/api/token',
+};
 
 export default function ProfileSetupScreen() {
   const router = useRouter();
-  const { user, completeOnboarding, authToken } = useAuth();
-  const [step, setStep] = useState(1); // 1 = Connect accounts, 2 = Choose preferences
-  const [isConnectingSpotify, setIsConnectingSpotify] = useState(false);
+  const { user, completeOnboarding } = useAuth();
   const [spotifyConnected, setSpotifyConnected] = useState(false);
-  const [selectedPreferences, setSelectedPreferences] = useState<string[]>([]);
+
+  // Create redirect URI for Spotify
+  const redirectUri = AuthSession.makeRedirectUri({
+    scheme: 'myapp',
+    path: 'spotify',
+  });
+
+  console.log('🔗 Spotify Redirect URI:', redirectUri);
+
+  // Setup Spotify OAuth request
+  const [request, response, promptAsync] = AuthSession.useAuthRequest(
+    {
+      clientId: SPOTIFY_CLIENT_ID,
+      scopes: ['user-read-email', 'user-top-read', 'user-read-recently-played'],
+      responseType: AuthSession.ResponseType.Code,
+      usePKCE: false,
+      redirectUri,
+    },
+    discovery
+  );
+
+  // Handle OAuth response and send to backend
+  useEffect(() => {
+    const sendCodeToBackend = async (code: string) => {
+      try {
+        const authToken = await AsyncStorage.getItem('@auth_token');
+        if (!authToken) {
+          Alert.alert('Error', 'Please login first');
+          return;
+        }
+
+        console.log('📤 Sending Spotify code to backend...');
+        const response = await fetch(`${API_URL}/spotify/callback`, {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${authToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ code, redirectUri }),
+        });
+
+        if (response.ok) {
+          const data = await response.json();
+          console.log('✅ Backend response:', data);
+          setSpotifyConnected(true);
+          Alert.alert('Success', 'Spotify connected successfully!');
+        } else {
+          const error = await response.json();
+          console.error('❌ Backend error:', error);
+          Alert.alert('Error', error.message || 'Failed to connect Spotify');
+        }
+      } catch (error) {
+        console.error('❌ Network error:', error);
+        Alert.alert('Error', 'Failed to send code to backend');
+      }
+    };
+
+    if (response?.type === 'success') {
+      const { code } = response.params;
+      
+      if (code) {
+        console.log('✅ Spotify authorization code received:', code);
+        sendCodeToBackend(code);
+      }
+    } else if (response?.type === 'error') {
+      console.error('❌ Spotify OAuth error:', response.error);
+      Alert.alert('Error', 'Failed to connect Spotify');
+    }
+  }, [response, redirectUri]);
 
   const handleConnectSpotify = async () => {
-    if (!authToken) {
-      Alert.alert('Error', 'Please login first');
+    if (!request) {
+      Alert.alert('Error', 'Spotify auth not ready');
       return;
     }
 
-    setIsConnectingSpotify(true);
-    const result = await connectSpotify(authToken);
-    
-    if (result.success) {
-      // Open Spotify OAuth URL
-      await Linking.openURL(result.data.authUrl);
-      setSpotifyConnected(true);
-    } else {
-      Alert.alert('Error', result.error);
-    }
-    
-    setIsConnectingSpotify(false);
-  };
-
-
-  const handleContinue = () => {
-    if (step === 1) {
-      setStep(2); // Go to preferences screen
-    } else {
-      // Complete onboarding
-      completeOnboarding();
-      router.replace('/(app)/' as any);
+    try {
+      await promptAsync();
+    } catch (error) {
+      console.error('Spotify connection error:', error);
+      Alert.alert('Error', 'Failed to connect to Spotify');
     }
   };
 
-  const togglePreference = (pref: string) => {
-    setSelectedPreferences(prev => 
-      prev.includes(pref) 
-        ? prev.filter(p => p !== pref)
-        : [...prev, pref]
-    );
+  const handleContinue = async () => {
+    // Validate that Spotify is connected
+    if (!spotifyConnected) {
+      Alert.alert(
+        'Spotify Required',
+        'Please connect your Spotify account to continue. This helps us personalize your travel recommendations based on your music taste.',
+        [{ text: 'OK' }]
+      );
+      return;
+    }
+
+    // Complete onboarding first
+    await completeOnboarding();
+    // Then navigate to gallery preferences
+    router.push('/gallery-preferences' as any);
   };
 
   return (
-    <LinearGradient
-      colors={['#511182', '#5941A9', '#A857FF', '#B081ED']}
-      style={styles.container}
-    >
+    <View style={styles.container}>
+      <Background />
       <StatusBar barStyle="light-content" />
       
-      {step === 1 && (
-        <TouchableOpacity 
-          style={styles.backButton}
-          onPress={() => router.back()}
-        >
-          <Ionicons name="chevron-back" size={28} color="#fff" />
-        </TouchableOpacity>
-      )}
-
-      <View style={styles.progressBar}>
-        <View style={[styles.progressDot, step >= 1 && styles.progressDotActive]} />
-        <View style={[styles.progressDot, step >= 2 && styles.progressDotActive]} />
-      </View>
+      <TouchableOpacity 
+        style={styles.backButton}
+        onPress={() => router.back()}
+      >
+        <Ionicons name="chevron-back" size={28} color="#fff" />
+      </TouchableOpacity>
 
       <View style={styles.logoContainer}>
         <Logo width={180} height={50} />
       </View>
 
-      {step === 1 ? (
-        <View style={styles.content}>
-          <Text style={styles.title}>Connect with</Text>
+      <View style={styles.content}>
+        <Text style={styles.title}>Connect Your Spotify</Text>
+        <Text style={styles.subtitle}>
+          We use your music preferences to recommend destinations that match your vibe.
+        </Text>
 
-          <View style={styles.buttonsContainer}>
-            <TouchableOpacity
-              style={[
-                styles.serviceButton,
-                spotifyConnected && styles.serviceButtonConnected
-              ]}
-              onPress={handleConnectSpotify}
-              disabled={isConnectingSpotify}
-            >
-              {isConnectingSpotify ? (
-                <ActivityIndicator color="#fff" />
-              ) : (
-                <>
-                  <FontAwesome5 name="spotify" size={24} color="#fff" style={styles.serviceIcon} />
-                  <Text style={styles.serviceButtonText}>Spotify</Text>
-                </>
-              )}
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.continueButton}
-              onPress={handleContinue}
-            >
-              <Text style={styles.continueButtonText}>Continue</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      ) : (
-        <View style={styles.content}>
-          <Text style={styles.title}>Choose your preferences</Text>
-
-          <View style={styles.preferencesContainer}>
-            {preferences.map((pref) => (
-              <TouchableOpacity
-                key={pref}
-                style={[
-                  styles.preferenceChip,
-                  selectedPreferences.includes(pref) && styles.preferenceChipSelected
-                ]}
-                onPress={() => togglePreference(pref)}
-              >
-                <Text style={[
-                  styles.preferenceChipText,
-                  selectedPreferences.includes(pref) && styles.preferenceChipTextSelected
-                ]}>
-                  {pref}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+        <View style={styles.buttonsContainer}>
+          <TouchableOpacity
+            style={[
+              styles.connectButton,
+              spotifyConnected && styles.connectedButton,
+              !request && styles.disabledButton,
+            ]}
+            onPress={handleConnectSpotify}
+            disabled={!request || spotifyConnected}
+          >
+            <FontAwesome5 name="spotify" size={24} color="#fff" />
+            <Text style={styles.connectButtonText}>
+              {spotifyConnected ? 'Spotify Connected' : 'Connect Spotify'}
+            </Text>
+          </TouchableOpacity>
 
           <TouchableOpacity
-            style={styles.continueButton}
+            style={[
+              styles.continueButton,
+              !spotifyConnected && styles.continueButtonDisabled
+            ]}
             onPress={handleContinue}
+            disabled={!spotifyConnected}
           >
-            <Text style={styles.continueButtonText}>Continue</Text>
+            <Text style={[
+              styles.continueButtonText,
+              !spotifyConnected && styles.continueButtonTextDisabled
+            ]}>
+              {spotifyConnected ? 'Continue' : 'Connect Spotify to Continue'}
+            </Text>
           </TouchableOpacity>
         </View>
-      )}
-    </LinearGradient>
+      </View>
+    </View>
   );
 }
 
@@ -179,22 +205,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  progressBar: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingTop: 50,
-    gap: 8,
-  },
-  progressDot: {
-    width: 60,
-    height: 4,
-    backgroundColor: 'rgba(255, 255, 255, 0.3)',
-    borderRadius: 2,
-  },
-  progressDotActive: {
-    backgroundColor: '#fff',
-  },
   logoContainer: {
     alignItems: 'center',
     marginTop: 60,
@@ -206,76 +216,96 @@ const styles = StyleSheet.create({
     paddingTop: 20,
   },
   title: {
-    fontSize: 20,
-    fontWeight: '400',
+    fontSize: 28,
+    fontWeight: '700',
     color: '#fff',
     textAlign: 'center',
+    marginBottom: 12,
+    fontFamily: 'Montserrat-Bold',
+  },
+  subtitle: {
+    fontSize: 14,
+    fontWeight: '400',
+    color: 'rgba(255, 255, 255, 0.8)',
+    textAlign: 'center',
     marginBottom: 40,
+    paddingHorizontal: 20,
+    lineHeight: 20,
+    fontFamily: 'Montserrat-Regular',
   },
   buttonsContainer: {
     marginTop: 30,
     gap: 12,
   },
   serviceButton: {
-    backgroundColor: 'rgba(255, 255, 255, 0.2)',
-    paddingVertical: 18,
-    borderRadius: 30,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    paddingVertical: 18,
+    paddingHorizontal: 20,
+    borderRadius: 30,
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.3)',
+    gap: 12,
+    position: 'relative',
   },
   serviceButtonConnected: {
-    backgroundColor: 'rgba(76, 175, 80, 0.3)',
-    borderColor: 'rgba(76, 175, 80, 0.5)',
+    backgroundColor: 'rgba(255, 255, 255, 0.25)',
+    borderColor: 'rgba(255, 255, 255, 0.4)',
   },
   serviceIcon: {
-    marginRight: 12,
+    marginRight: 0,
   },
   serviceButtonText: {
-    color: '#fff',
-    fontSize: 16,
+    fontSize: 15,
     fontWeight: '600',
+    color: '#fff',
+    textAlign: 'center',
+    fontFamily: 'Montserrat-SemiBold',
   },
   continueButton: {
-    backgroundColor: '#000',
+    backgroundColor: '#A857FF',
     paddingVertical: 18,
     borderRadius: 30,
+    marginTop: 20,
     alignItems: 'center',
+    justifyContent: 'center',
+  },
+  continueButtonDisabled: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    opacity: 0.5,
   },
   continueButtonText: {
     color: '#fff',
     fontSize: 16,
     fontWeight: '600',
+    fontFamily: 'Montserrat-SemiBold',
   },
-  preferencesContainer: {
+  continueButtonTextDisabled: {
+    color: 'rgba(255, 255, 255, 0.6)',
+  },
+  connectButton: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 12,
-    marginTop: 20,
-    marginBottom: 30,
-  },
-  preferenceChip: {
-    backgroundColor: 'rgba(255, 255, 255, 0.1)',
-    paddingVertical: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#1DB954',
+    paddingVertical: 18,
     paddingHorizontal: 20,
-    borderRadius: 25,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.15)',
+    borderRadius: 30,
+    gap: 12,
   },
-  preferenceChipSelected: {
-    backgroundColor: 'rgba(168, 87, 255, 0.3)',
-    borderColor: '#A857FF',
-    borderWidth: 2,
+  connectedButton: {
+    backgroundColor: 'rgba(29, 185, 84, 0.7)',
   },
-  preferenceChipText: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: 'rgba(255, 255, 255, 0.7)',
+  disabledButton: {
+    backgroundColor: 'rgba(255, 255, 255, 0.2)',
+    opacity: 0.5,
   },
-  preferenceChipTextSelected: {
-    fontWeight: '700',
+  connectButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
     color: '#fff',
+    fontFamily: 'Montserrat-SemiBold',
   },
 });

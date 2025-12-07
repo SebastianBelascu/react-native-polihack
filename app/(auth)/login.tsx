@@ -1,19 +1,19 @@
+import Background from '@/components/Background';
 import Logo from '@/components/Logo';
 import { useAuth } from '@/contexts/AuthContext';
 import { LoginSchema } from '@/schemas/auth';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React, { useState } from 'react';
 import {
-  ActivityIndicator, KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StatusBar,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View
+    ActivityIndicator, KeyboardAvoidingView,
+    Platform,
+    ScrollView,
+    StatusBar,
+    StyleSheet,
+    Text,
+    TextInput,
+    TouchableOpacity,
+    View
 } from 'react-native';
 
 export default function LoginScreen() {
@@ -73,10 +73,8 @@ export default function LoginScreen() {
   const isButtonDisabled = isSubmitting || isLoading;
 
   return (
-    <LinearGradient
-      colors={['#511182', '#5941A9', '#A857FF', '#B081ED']}
-      style={styles.container}
-    >
+    <View style={styles.container}>
+      <Background />
       <StatusBar barStyle="light-content" />
       <KeyboardAvoidingView
         style={styles.keyboardView}
@@ -138,6 +136,8 @@ export default function LoginScreen() {
                   secureTextEntry
                   autoCapitalize="none"
                   autoCorrect={false}
+                  autoComplete="off"
+                  textContentType="none"
                   editable={!isButtonDisabled}
                 />
                 {errors.password && (
@@ -173,7 +173,7 @@ export default function LoginScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </LinearGradient>
+    </View>
   );
 }
 

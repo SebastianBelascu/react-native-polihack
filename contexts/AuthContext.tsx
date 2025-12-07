@@ -9,6 +9,7 @@ export interface AuthState {
   isAuthenticated: boolean;
   isLoading: boolean;
   hasCompletedOnboarding: boolean;
+  hasCompletedGallery: boolean;
 }
 
 export type { LoginData, RegisterData, User };
@@ -18,6 +19,7 @@ interface AuthContextType extends AuthState {
   register: (data: RegisterData) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   completeOnboarding: () => Promise<void>;
+  completeGallery: () => Promise<void>;
 }
 
 export type { AuthContextType };
@@ -27,6 +29,7 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const AUTH_TOKEN_KEY = '@auth_token';
 const USER_DATA_KEY = '@user_data';
 const ONBOARDING_KEY = '@onboarding_completed';
+const GALLERY_KEY = '@gallery_completed';
 
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [authState, setAuthState] = useState<AuthState>({
@@ -35,6 +38,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     isAuthenticated: false,
     isLoading: true,
     hasCompletedOnboarding: false,
+    hasCompletedGallery: false,
   });
 
   useEffect(() => {
@@ -46,6 +50,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       const token = await AsyncStorage.getItem(AUTH_TOKEN_KEY);
       const userData = await AsyncStorage.getItem(USER_DATA_KEY);
       const onboardingCompleted = await AsyncStorage.getItem(ONBOARDING_KEY);
+      const galleryCompleted = await AsyncStorage.getItem(GALLERY_KEY);
 
       if (token && userData) {
         const user = JSON.parse(userData);
@@ -55,6 +60,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
           isAuthenticated: true,
           isLoading: false,
           hasCompletedOnboarding: onboardingCompleted === 'true',
+          hasCompletedGallery: galleryCompleted === 'true',
         });
       } else {
         setAuthState(prev => ({ ...prev, isLoading: false }));
@@ -76,12 +82,17 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         await AsyncStorage.setItem(AUTH_TOKEN_KEY, accessToken);
         await AsyncStorage.setItem(USER_DATA_KEY, JSON.stringify(user));
 
+        // Check if user has previously completed onboarding/gallery
+        const hasOnboarding = await AsyncStorage.getItem(ONBOARDING_KEY);
+        const hasGallery = await AsyncStorage.getItem(GALLERY_KEY);
+
         setAuthState({
           user,
           authToken: accessToken,
           isAuthenticated: true,
           isLoading: false,
-          hasCompletedOnboarding: false,
+          hasCompletedOnboarding: hasOnboarding === 'true',
+          hasCompletedGallery: hasGallery === 'true',
         });
 
         return { success: true };
@@ -117,6 +128,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             isAuthenticated: true,
             isLoading: false,
             hasCompletedOnboarding: false,
+            hasCompletedGallery: false,
           });
 
           return { success: true };
@@ -146,6 +158,7 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         isAuthenticated: false,
         isLoading: false,
         hasCompletedOnboarding: false,
+        hasCompletedGallery: false,
       });
     } catch (error) {
       console.error('Error during logout:', error);
@@ -161,12 +174,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }
   };
 
+  const completeGallery = async () => {
+    try {
+      await AsyncStorage.setItem(GALLERY_KEY, 'true');
+      setAuthState(prev => ({ ...prev, hasCompletedGallery: true }));
+    } catch (error) {
+      console.error('Error completing gallery:', error);
+    }
+  };
+
   const value: AuthContextType = {
     ...authState,
     login,
     register,
     logout,
     completeOnboarding,
+    completeGallery,
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

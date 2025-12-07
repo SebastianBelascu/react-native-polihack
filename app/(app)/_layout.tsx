@@ -29,6 +29,7 @@ export default function AppLayout() {
         tabBarShowLabel: false,
       }}
     >
+      {/* VISIBLE TABS - Only these 4 show in the tab bar */}
       <Tabs.Screen
         name="index"
         options={{
@@ -38,18 +39,18 @@ export default function AppLayout() {
         }}
       />
       <Tabs.Screen
-        name="cart"
+        name="favorites"
         options={{
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "cart" : "cart-outline"} size={32} color={color} />
+            <Ionicons name={focused ? "heart" : "heart-outline"} size={32} color={color} />
           ),
         }}
       />
       <Tabs.Screen
-        name="notifications"
+        name="dashboard"
         options={{
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons name={focused ? "notifications" : "notifications-outline"} size={32} color={color} />
+            <Ionicons name={focused ? "stats-chart" : "stats-chart-outline"} size={32} color={color} />
           ),
         }}
       />
@@ -61,46 +62,19 @@ export default function AppLayout() {
           ),
         }}
       />
-      <Tabs.Screen
-        name="explore"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="onboarding"
-        options={{
-          href: null,
-          tabBarStyle: { display: 'none' },
-        }}
-      />
-      <Tabs.Screen
-        name="profile-setup"
-        options={{
-          href: null,
-          tabBarStyle: { display: 'none' },
-        }}
-      />
-      <Tabs.Screen
-        name="home"
-        options={{
-          href: null,
-        }}
-      />
-      <Tabs.Screen
-        name="filters"
-        options={{
-          href: null,
-          tabBarStyle: { display: 'none' },
-        }}
-      />
-      <Tabs.Screen
-        name="favorites"
-        options={{
-          href: null,
-          tabBarStyle: { display: 'none' },
-        }}
-      />
+
+      <Tabs.Screen name="cart" options={{ href: null }} />
+      <Tabs.Screen name="notifications" options={{ href: null }} />
+      <Tabs.Screen name="explore" options={{ href: null }} />
+      <Tabs.Screen name="home" options={{ href: null }} />
+      <Tabs.Screen name="filters" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+      <Tabs.Screen name="location-swipe" options={{ href: null }} />
+      <Tabs.Screen name="subscription" options={{ href: null }} />
+      <Tabs.Screen name="location" options={{ href: null }} />
+      
+      <Tabs.Screen name="onboarding" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+      <Tabs.Screen name="profile-setup" options={{ href: null, tabBarStyle: { display: 'none' } }} />
+      <Tabs.Screen name="gallery-preferences" options={{ href: null, tabBarStyle: { display: 'none' } }} />
     </Tabs>
   );
 }

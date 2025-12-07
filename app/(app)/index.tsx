@@ -1,8 +1,9 @@
+import Background from '@/components/Background';
+import { getFilterLabel } from '@/constants/filters';
 import { useAuth } from '@/contexts/AuthContext';
-import { searchPlaces, SearchResult } from '@/services/api';
+import { Location as ApiLocation, recommendAll, recommendByFilters, SearchResult } from '@/services/api';
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery } from '@tanstack/react-query';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
@@ -17,20 +18,6 @@ import {
   View,
 } from 'react-native';
 
-const suggestions = [
-  {
-    id: 1,
-    title: 'Paris',
-    description: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore.',
-    image: 'https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=600',
-  },
-  {
-    id: 2,
-    title: 'Athens',
-    description: 'Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore.',
-    image: 'https://images.unsplash.com/photo-1555993539-1732b0258235?w=600',
-  },
-];
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -39,6 +26,7 @@ export default function HomeScreen() {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [activeFilters, setActiveFilters] = useState<string[]>([]);
+  const [underground, setUnderground] = useState(false);
 
   // Update filters when returning from filters screen
   useFocusEffect(
@@ -51,7 +39,11 @@ export default function HomeScreen() {
           console.error('Failed to parse filters:', e);
         }
       }
-    }, [params.filters])
+      
+      if (params.underground && typeof params.underground === 'string') {
+        setUnderground(params.underground === 'true');
+      }
+    }, [params.filters, params.underground])
   );
 
   // Debounce search query
@@ -63,17 +55,50 @@ export default function HomeScreen() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // TanStack Query for live search with filters
-  const { data, isLoading } = useQuery({
-    queryKey: ['search', debouncedQuery, activeFilters],
+  // TanStack Query for recommendations (switches between filtered and general)
+  const { data: recommendationsData, isLoading: isLoadingRecommendations, error: recommendationsError } = useQuery({
+    queryKey: ['recommendations', activeFilters, underground],
     queryFn: async () => {
-      if (!authToken || !debouncedQuery) return { success: true, data: [] };
-      // TODO: Pass activeFilters to backend when ready
-      // For now, just pass the search query
-      return await searchPlaces(debouncedQuery, authToken);
+      if (!authToken) return { success: true, data: { recommendations: [] } };
+      
+      // If filters are selected, use recommendFilters endpoint
+      if (activeFilters.length > 0) {
+        return await recommendByFilters(
+          { filters: activeFilters, underground },
+          authToken
+        );
+      }
+      
+      // Otherwise use general recommendations
+      return await recommendAll(authToken);
     },
-    enabled: debouncedQuery.length > 0,
+    enabled: !!authToken,
+    retry: false, // Don't retry if user hasn't completed gallery preferences
   });
+
+  // Frontend search - filter recommendations locally
+  const searchResults = React.useMemo(() => {
+    if (!debouncedQuery || !recommendationsData?.success) return [];
+    
+    const query = debouncedQuery.toLowerCase().trim();
+    const recommendations = recommendationsData.data.recommendations || [];
+    
+    return recommendations.filter((location: ApiLocation) => {
+      // Search in city
+      if (location.city?.toLowerCase().includes(query)) return true;
+      
+      // Search in country
+      if (location.country?.toLowerCase().includes(query)) return true;
+      
+      // Search in short description
+      if (location.shortDescription?.toLowerCase().includes(query)) return true;
+      
+      // Search in history description
+      if (location.historyDescription?.toLowerCase().includes(query)) return true;
+      
+      return false;
+    });
+  }, [debouncedQuery, recommendationsData]);
 
   const removeFilter = (filter: string) => {
     const newFilters = activeFilters.filter(f => f !== filter);
@@ -91,15 +116,14 @@ export default function HomeScreen() {
     } as any);
   };
 
-  const searchResults = data?.success ? data.data : [];
+  const recommendations: ApiLocation[] = recommendationsData?.success ? recommendationsData.data.recommendations : [];
   const showResults = debouncedQuery.length > 0;
-  const displayItems = showResults ? searchResults : suggestions;
+  const displayItems: ApiLocation[] = showResults ? searchResults : recommendations;
+  const isLoading = isLoadingRecommendations;
 
   return (
-    <LinearGradient
-      colors={['#511182', '#5941A9', '#A857FF', '#B081ED']}
-      style={styles.container}
-    >
+    <View style={styles.container}>
+      <Background />
       <StatusBar barStyle="light-content" />
       <ScrollView 
         style={styles.scrollView}
@@ -124,12 +148,6 @@ export default function HomeScreen() {
               </TouchableOpacity>
             )}
           </View>
-          <TouchableOpacity 
-            style={styles.iconButton}
-            onPress={() => router.push('/(app)/favorites' as any)}
-          >
-            <Ionicons name="heart-outline" size={24} color="#fff" />
-          </TouchableOpacity>
           <TouchableOpacity 
             style={styles.iconButton}
             onPress={() => router.push({
@@ -159,7 +177,7 @@ export default function HomeScreen() {
                   onPress={() => removeFilter(filter)}
                   activeOpacity={0.7}
                 >
-                  <Text style={styles.appliedFilterText}>{filter}</Text>
+                  <Text style={styles.appliedFilterText}>{getFilterLabel(filter)}</Text>
                   <Ionicons name="close" size={14} color="#fff" style={styles.chipCloseIcon} />
                 </TouchableOpacity>
               ))}
@@ -169,55 +187,87 @@ export default function HomeScreen() {
 
         {isLoading ? (
           <View style={styles.loadingContainer}>
-            <ActivityIndicator size="large" color="#fff" />
-            <Text style={styles.loadingText}>Searching...</Text>
+            <ActivityIndicator size="large" color="#A857FF" />
+            <Text style={styles.loadingText}>{showResults ? 'Searching...' : 'Loading recommendations...'}</Text>
+          </View>
+        ) : !showResults && recommendationsError ? (
+          <View style={styles.emptyStateContainer}>
+            <Ionicons name="images-outline" size={64} color="rgba(255, 255, 255, 0.3)" />
+            <Text style={styles.emptyStateTitle}>Complete Your Gallery Preferences</Text>
+            <Text style={styles.emptyStateText}>
+              We need to know your preferences to recommend the perfect destinations for you.
+            </Text>
+            <TouchableOpacity 
+              style={styles.emptyStateButton}
+              onPress={() => router.push('/gallery-preferences' as any)}
+            >
+              <Text style={styles.emptyStateButtonText}>Complete Gallery</Text>
+            </TouchableOpacity>
+          </View>
+        ) : displayItems.length === 0 ? (
+          <View style={styles.emptyStateContainer}>
+            <Ionicons name="search-outline" size={64} color="rgba(255, 255, 255, 0.3)" />
+            <Text style={styles.emptyStateTitle}>No Results Found</Text>
+            <Text style={styles.emptyStateText}>
+              {showResults ? 'Try adjusting your search or filters' : 'No recommendations available yet'}
+            </Text>
           </View>
         ) : (
           <>
             <Text style={styles.sectionTitle}>
-              {showResults ? `${searchResults.length} results found` : 'Our Suggestions'}
+              {showResults ? `${searchResults.length} results found` : 'Recommended For You'}
             </Text>
 
-            {displayItems.map((item: SearchResult | typeof suggestions[0]) => (
-          <TouchableOpacity key={item.id} style={styles.card} activeOpacity={0.9}>
-            <ImageBackground
-              source={{ uri: item.image }}
-              style={styles.cardImage}
-              imageStyle={styles.cardImageStyle}
-            >
-              <LinearGradient
-                colors={['transparent', 'rgba(0, 0, 0, 0.7)']}
-                style={styles.cardGradient}
-              >
+            {displayItems.map((item: SearchResult | ApiLocation) => {
+              const isLocation = 'city' in item;
+              const title = isLocation ? (item as ApiLocation).city : (item as SearchResult).title;
+              const image = isLocation ? (item as ApiLocation).imageUrl : (item as SearchResult).image;
+              const location = isLocation ? (item as ApiLocation).country : ('location' in item ? (item as SearchResult).location : undefined);
+              const description = isLocation 
+                ? (item as ApiLocation).shortDescription || `Explore ${(item as ApiLocation).city}, ${(item as ApiLocation).country}` 
+                : (item as SearchResult).description;
+
+              return (
                 <TouchableOpacity 
-                  style={styles.favoriteButton}
-                  onPress={() => {
-                    // TODO: Toggle favorite status
-                    console.log('Toggle favorite for:', item.title);
-                  }}
+                  key={item.id} 
+                  style={styles.card}
+                  activeOpacity={0.9}
+                  onPress={() => router.push({
+                    pathname: '/(app)/location/[id]',
+                    params: { 
+                      id: item.id,
+                      locationData: JSON.stringify(item)
+                    }
+                  } as any)}
                 >
-                  <Ionicons name="heart-outline" size={24} color="#fff" />
-                </TouchableOpacity>
-                <View style={styles.cardContent}>
-                  <Text style={styles.cardTitle}>{item.title}</Text>
-                  {'location' in item && item.location && (
-                    <View style={styles.locationRow}>
-                      <Ionicons name="location" size={14} color="#fff" />
-                      <Text style={styles.cardLocation}>{item.location}</Text>
+                  <View style={styles.cardImageContainer}>
+                    <ImageBackground
+                      source={{ uri: image }}
+                      style={styles.cardImage}
+                      imageStyle={styles.cardImageStyle}
+                    />
+                  </View>
+                  <View style={styles.glassContainer}>
+                    <View style={styles.cardContent}>
+                      <Text style={styles.cardTitle}>{title}</Text>
+                      {location && (
+                        <View style={styles.locationRow}>
+                          <Ionicons name="location" size={14} color="#fff" />
+                          <Text style={styles.cardLocation}>{location}</Text>
+                        </View>
+                      )}
+                      <Text style={styles.cardDescription} numberOfLines={2}>
+                        {description}
+                      </Text>
                     </View>
-                  )}
-                  <Text style={styles.cardDescription} numberOfLines={2}>
-                    {item.description}
-                  </Text>
-                </View>
-              </LinearGradient>
-            </ImageBackground>
-          </TouchableOpacity>
-            ))}
+                  </View>
+                </TouchableOpacity>
+              );
+            })}
           </>
         )}
       </ScrollView>
-    </LinearGradient>
+    </View>
   );
 }
 
@@ -254,6 +304,7 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 15,
     color: '#333',
+    fontFamily: 'Montserrat-Regular',
   },
   iconButton: {
     width: 50,
@@ -273,6 +324,7 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: '#fff',
     marginTop: 16,
+    fontFamily: 'Montserrat-Regular',
   },
   locationRow: {
     flexDirection: 'row',
@@ -284,6 +336,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#fff',
     opacity: 0.9,
+    fontFamily: 'Montserrat-Regular',
   },
   filtersAppliedContainer: {
     backgroundColor: 'rgba(255, 255, 255, 0.15)',
@@ -303,6 +356,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: '#fff',
+    fontFamily: 'Montserrat-Bold',
   },
   resetButton: {
     flexDirection: 'row',
@@ -313,6 +367,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: '#fff',
+    fontFamily: 'Montserrat-SemiBold',
   },
   filtersAppliedRow: {
     flexDirection: 'row',
@@ -334,6 +389,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     color: '#fff',
+    fontFamily: 'Montserrat-SemiBold',
   },
   chipCloseIcon: {
     marginLeft: 2,
@@ -355,13 +411,17 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#fff',
     paddingHorizontal: 16,
-    marginBottom: 16,
+    paddingBottom: 16,
+    fontFamily: 'Montserrat-SemiBold',
   },
   card: {
     marginHorizontal: 16,
     marginBottom: 16,
-    borderRadius: 16,
+    borderRadius: 20,
     overflow: 'hidden',
+  },
+  cardImageContainer: {
+    width: '100%',
     height: 200,
   },
   cardImage: {
@@ -369,11 +429,14 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   cardImageStyle: {
-    borderRadius: 16,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
   },
-  cardGradient: {
-    flex: 1,
-    justifyContent: 'flex-end',
+  glassContainer: {
+    backgroundColor: 'rgba(0, 0, 0, 0.15)',
+    backdropFilter: 'blur(10px)',
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
   },
   cardContent: {
     padding: 16,
@@ -383,10 +446,47 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#fff',
     marginBottom: 8,
+    fontFamily: 'Montserrat-Bold',
   },
   cardDescription: {
     fontSize: 13,
     color: 'rgba(255, 255, 255, 0.9)',
     lineHeight: 18,
+    fontFamily: 'Montserrat-Regular',
+  },
+  emptyStateContainer: {
+    paddingVertical: 80,
+    paddingHorizontal: 40,
+    alignItems: 'center',
+  },
+  emptyStateTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#fff',
+    marginTop: 24,
+    marginBottom: 12,
+    textAlign: 'center',
+    fontFamily: 'Montserrat-Bold',
+  },
+  emptyStateText: {
+    fontSize: 14,
+    color: 'rgba(255, 255, 255, 0.8)',
+    textAlign: 'center',
+    lineHeight: 20,
+    marginBottom: 24,
+    fontFamily: 'Montserrat-Regular',
+  },
+  emptyStateButton: {
+    backgroundColor: '#A857FF',
+    paddingVertical: 14,
+    paddingHorizontal: 32,
+    borderRadius: 25,
+    marginTop: 8,
+  },
+  emptyStateButtonText: {
+    fontSize: 15,
+    fontWeight: '600',
+    color: '#fff',
+    fontFamily: 'Montserrat-SemiBold',
   },
 });

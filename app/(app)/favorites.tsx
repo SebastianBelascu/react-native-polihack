@@ -1,48 +1,59 @@
+import Background from '@/components/Background';
+import Logo from '@/components/Logo';
+import { useAuth } from '@/contexts/AuthContext';
+import { getFavorites, removeFavorite } from '@/services/favorites';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import {
-    ImageBackground,
-    Platform,
-    SafeAreaView,
-    ScrollView,
-    StatusBar,
-    StyleSheet,
-    Text,
-    TouchableOpacity,
-    View,
+  ActivityIndicator,
+  Alert,
+  ImageBackground,
+  Platform,
+  SafeAreaView,
+  ScrollView,
+  StatusBar,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
 } from 'react-native';
-
-// Mock data - replace with actual favorites from backend
-const favoritePlaces = [
-  {
-    id: 1,
-    title: 'Paris',
-    description: 'The City of Light with iconic landmarks and romantic atmosphere.',
-    image: 'https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=600',
-    location: 'France',
-  },
-  {
-    id: 2,
-    title: 'Athens',
-    description: 'Ancient history meets modern culture in this vibrant city.',
-    image: 'https://images.unsplash.com/photo-1555993539-1732b0258235?w=600',
-    location: 'Greece',
-  },
-];
 
 export default function FavoritesScreen() {
   const router = useRouter();
+  const { authToken } = useAuth();
+  const queryClient = useQueryClient();
+
+  const { data: favoritesData, isLoading } = useQuery({
+    queryKey: ['favorites'],
+    queryFn: async () => {
+      if (!authToken) return { success: false, error: 'No auth token' };
+      return await getFavorites(authToken);
+    },
+    enabled: !!authToken,
+  });
+
+  const handleRemoveFavorite = async (locationId: string) => {
+    if (!authToken) return;
+
+    const result = await removeFavorite(locationId, authToken);
+    
+    if (result.success) {
+      queryClient.invalidateQueries({ queryKey: ['favorites'] });
+      Alert.alert('Success', 'Removed from favorites');
+    } else {
+      Alert.alert('Error', result.error);
+    }
+  };
+
+  const favoritePlaces = favoritesData?.success ? favoritesData.data.locations : [];
 
   return (
-    <LinearGradient
-      colors={['#511182', '#5941A9', '#A857FF', '#B081ED']}
-      style={styles.container}
-    >
+    <View style={styles.container}>
+      <Background />
       <StatusBar barStyle="light-content" />
       <SafeAreaView style={styles.safeArea}>
-        {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity
             style={styles.backButton}
@@ -50,8 +61,7 @@ export default function FavoritesScreen() {
           >
             <Ionicons name="chevron-back" size={28} color="#fff" />
           </TouchableOpacity>
-          <Text style={styles.headerTitle}>Favorites</Text>
-          <View style={styles.headerSpacer} />
+          <Logo width={140} height={60} />
         </View>
 
         <ScrollView
@@ -59,7 +69,11 @@ export default function FavoritesScreen() {
           contentContainerStyle={styles.scrollContent}
           showsVerticalScrollIndicator={false}
         >
-          {favoritePlaces.length === 0 ? (
+          {isLoading ? (
+            <View style={styles.emptyContainer}>
+              <ActivityIndicator size="large" color="#A857FF" />
+            </View>
+          ) : favoritePlaces.length === 0 ? (
             <View style={styles.emptyContainer}>
               <Ionicons name="heart-outline" size={80} color="rgba(255, 255, 255, 0.5)" />
               <Text style={styles.emptyTitle}>No favorites yet</Text>
@@ -74,38 +88,50 @@ export default function FavoritesScreen() {
               </Text>
 
               {favoritePlaces.map((place) => (
-                <TouchableOpacity key={place.id} style={styles.card} activeOpacity={0.9}>
-                  <ImageBackground
-                    source={{ uri: place.image }}
-                    style={styles.cardImage}
-                    imageStyle={styles.cardImageStyle}
-                  >
-                    <LinearGradient
-                      colors={['transparent', 'rgba(0, 0, 0, 0.7)']}
-                      style={styles.cardGradient}
+                <TouchableOpacity 
+                  key={place.id} 
+                  style={styles.card}
+                  activeOpacity={0.9}
+                  onPress={() => router.push(`/(app)/location/${place.id}` as any)}
+                >
+                  <View style={styles.cardImageContainer}>
+                    <ImageBackground
+                      source={{ uri: place.imageUrl }}
+                      style={styles.cardImage}
+                      imageStyle={styles.cardImageStyle}
                     >
-                      <TouchableOpacity style={styles.favoriteButton}>
-                        <Ionicons name="heart" size={24} color="#FF1493" />
+                      <TouchableOpacity 
+                        style={styles.favoriteButton}
+                        onPress={(e) => {
+                          e.stopPropagation();
+                          handleRemoveFavorite(place.id);
+                        }}
+                      >
+                        <Ionicons name="heart" size={24} color="#FF5757" />
                       </TouchableOpacity>
-                      <View style={styles.cardContent}>
-                        <Text style={styles.cardTitle}>{place.title}</Text>
-                        <View style={styles.locationRow}>
-                          <Ionicons name="location" size={14} color="#fff" />
-                          <Text style={styles.cardLocation}>{place.location}</Text>
-                        </View>
-                        <Text style={styles.cardDescription} numberOfLines={2}>
-                          {place.description}
-                        </Text>
+                    </ImageBackground>
+                  </View>
+                  <View style={styles.glassContainer}>
+                    <View style={styles.cardContent}>
+                      <Text style={styles.cardTitle}>{place.city}</Text>
+                      <View style={styles.locationRow}>
+                        <Ionicons name="location" size={14} color="#fff" />
+                        <Text style={styles.cardLocation}>{place.country}</Text>
                       </View>
-                    </LinearGradient>
-                  </ImageBackground>
+                      {place.shortDescription && (
+                        <Text style={styles.cardDescription} numberOfLines={2}>
+                          {place.shortDescription}
+                        </Text>
+                      )}
+                    </View>
+                  </View>
                 </TouchableOpacity>
               ))}
             </>
           )}
         </ScrollView>
       </SafeAreaView>
-    </LinearGradient>
+    </View>
   );
 }
 
@@ -119,25 +145,19 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
     paddingHorizontal: 16,
-    paddingTop: Platform.OS === 'android' ? 40 : 10,
+    paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight : 0,
     paddingBottom: 20,
+    position: 'relative',
   },
   backButton: {
+    position: 'absolute',
+    left: 16,
     width: 40,
     height: 40,
     justifyContent: 'center',
     alignItems: 'flex-start',
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: '600',
-    color: '#fff',
-  },
-  headerSpacer: {
-    width: 40,
-    height: 40,
   },
   scrollView: {
     flex: 1,
@@ -174,8 +194,11 @@ const styles = StyleSheet.create({
   },
   card: {
     marginBottom: 16,
-    borderRadius: 16,
+    borderRadius: 20,
     overflow: 'hidden',
+  },
+  cardImageContainer: {
+    width: '100%',
     height: 200,
   },
   cardImage: {
@@ -183,11 +206,14 @@ const styles = StyleSheet.create({
     height: '100%',
   },
   cardImageStyle: {
-    borderRadius: 16,
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
   },
-  cardGradient: {
-    flex: 1,
-    justifyContent: 'flex-end',
+  glassContainer: {
+    backgroundColor: 'rgba(0, 0, 0, 0.15)',
+    backdropFilter: 'blur(10px)',
+    borderBottomLeftRadius: 20,
+    borderBottomRightRadius: 20,
   },
   favoriteButton: {
     position: 'absolute',
@@ -196,9 +222,10 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.9)',
+    backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
     alignItems: 'center',
+    zIndex: 10,
   },
   cardContent: {
     padding: 16,
@@ -208,6 +235,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#fff',
     marginBottom: 8,
+    fontFamily: 'Montserrat-Bold',
   },
   locationRow: {
     flexDirection: 'row',
@@ -219,10 +247,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: '#fff',
     opacity: 0.9,
+    fontFamily: 'Montserrat-Regular',
   },
   cardDescription: {
     fontSize: 13,
     color: 'rgba(255, 255, 255, 0.9)',
     lineHeight: 18,
+    fontFamily: 'Montserrat-Regular',
   },
 });

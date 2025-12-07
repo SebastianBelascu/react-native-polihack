@@ -1,14 +1,15 @@
+import Background from '@/components/Background';
 import Logo from '@/components/Logo';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import React from 'react';
 import {
-  Dimensions,
-  ImageBackground,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View
+    Dimensions,
+    ImageBackground,
+    StyleSheet,
+    Text,
+    TouchableOpacity,
+    View
 } from 'react-native';
 
 const { width, height } = Dimensions.get('window');
@@ -22,6 +23,7 @@ export default function OnboardingScreen() {
 
   return (
     <View style={styles.container}>
+      <Background />
       <ImageBackground
         source={require('@/assets/images/image_get.png')}
         style={styles.backgroundImage}
@@ -36,6 +38,13 @@ export default function OnboardingScreen() {
           <View style={styles.content}>
             <View style={styles.logoSection}>
               <Logo width={220} height={65} />
+              <View style={styles.sloganContainer}>
+                <Text style={styles.sloganText}>The Journey That Aligns</Text>
+                <Text style={styles.sloganText}>
+                  <Text style={styles.sloganBold}>With You</Text>
+                  <Text>.</Text>
+                </Text>
+              </View>
             </View>
 
             <View style={styles.bottomSection}>
@@ -77,6 +86,21 @@ const styles = StyleSheet.create({
   logoSection: {
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  sloganContainer: {
+    marginTop: 40,
+    alignItems: 'center',
+  },
+  sloganText: {
+    color: '#fff',
+    fontSize: 28,
+    fontWeight: '400',
+    letterSpacing: 0.3,
+    textAlign: 'center',
+    lineHeight: 36,
+  },
+  sloganBold: {
+    fontWeight: '700',
   },
   bottomSection: {
     alignItems: 'center',
